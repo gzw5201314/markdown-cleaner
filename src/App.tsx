@@ -9,6 +9,7 @@ const quotePattern = /^\s{0,3}>\s?/;
 const tablePattern = /^\s*\|.*\|\s*$/;
 const thematicBreakPattern = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const htmlTagPattern = /^\s*<[^>]+>\s*$/;
+const titleLikePattern = /^(?:一|二|三|四|五|六|七|八|九|十|\d+)[、.．]|^[（(]?[一二三四五六七八九十\d]+[）)]|^[A-Za-z]\.|^(?:背景|目标|结论|总结|原因|建议|方案|步骤|说明|问题|风险|优势|劣势|注意事项|实施方式|适用场景|本周进展|下周计划|会议纪要|工作汇报|解决方案)[:：]$/;
 const sentenceEndingPattern = /[。！？!?；;：:]$/;
 const closingPunctuationPattern = /[。！？!?；;：:）】》」』”'"`]$/;
 
@@ -91,8 +92,9 @@ function normalizeInlineSpacing(line: string) {
 function cleanupRedundantSymbols(line: string) {
   return line
     .replace(/^[\s>*-]*(?:\[注\]|【注】|（注）|\(注\)|PS[:：]?|备注[:：]?)[\s:：-]*/i, '')
-    .replace(/^[\s>*-]*(?:#+\s*)?(?:输出如下|结果如下|整理如下|如下所示)[:：]?\s*/i, '')
-    .replace(/[“”"']?(?:以上内容由AI生成|以下内容由AI生成|由AI生成|AI生成如下|模型输出如下|以下为整理结果)[”"']?[。！!]?$/i, '')
+    .replace(/^[\s>*-]*(?:#+\s*)?(?:输出如下|结果如下|整理如下|如下所示|回复如下|改写如下|优化如下)[:：]?\s*/i, '')
+    .replace(/^[\s>*-]*(?:当然可以|可以的|好的|没问题|下面是|以下是|我来帮你|我已经帮你|为你整理如下)[，,:：\s]*/i, '')
+    .replace(/[“”"']?(?:以上内容由AI生成|以下内容由AI生成|由AI生成|AI生成如下|模型输出如下|以下为整理结果|希望这对你有帮助|如需我继续可以告诉我)[”"']?[。！!]?$/i, '')
     .replace(/[（(]?(?:完|结束|全文完|输出完毕|生成完毕)[）)]?$/i, '')
     .replace(/^[\s>*-]*[-=~*_]{3,}[\s]*$/g, '')
     .replace(/[~]{2,}/g, '')
@@ -103,7 +105,7 @@ function cleanupRedundantSymbols(line: string) {
     .replace(/[;；]{2,}/g, '；')
     .replace(/[：:]{2,}/g, '：')
     .replace(/(?:\s*[>|｜|]\s*){3,}/g, ' ')
-    .replace(/^[\s>*-]*(?:复制如下|可直接复制|以下可直接使用)[:：]?\s*/i, '')
+    .replace(/^[\s>*-]*(?:复制如下|可直接复制|以下可直接使用|可直接发送)[:：]?\s*/i, '')
     .trim();
 }
 
@@ -119,6 +121,10 @@ function normalizeLineSyntax(line: string) {
 
   if (quotePattern.test(trimmed)) {
     return normalizeInlineSpacing(cleanupRedundantSymbols(stripMarkdownMarkers(trimmed.replace(/^>\s*/, ''))));
+  }
+
+  if (titleLikePattern.test(trimmed)) {
+    return normalizeInlineSpacing(stripMarkdownMarkers(trimmed.replace(/[:：]$/, '')));
   }
 
   const listMatch = trimmedRight.match(listLoosePattern);
@@ -142,7 +148,9 @@ function joinParagraphLine(previousLine: string, nextLine: string) {
 function shouldMergeParagraphLines(previousLine: string, nextLine: string) {
   if (!previousLine || !nextLine) return false;
   if (isStructuralBlock(previousLine) || isStructuralBlock(nextLine)) return false;
+  if (titleLikePattern.test(previousLine) || titleLikePattern.test(nextLine)) return false;
   if (sentenceEndingPattern.test(previousLine) || closingPunctuationPattern.test(previousLine)) return false;
+  if (/^[•\-]/.test(nextLine)) return false;
   return true;
 }
 
@@ -161,6 +169,10 @@ function mergeWrappedParagraphs(lines: string[]) {
       continue;
     }
     const previous = merged.length > 0 ? merged[merged.length - 1] : '';
+    if (previous && /^[•\-]/.test(current) && !/[。！？!?；;：:]$/.test(previous) && !titleLikePattern.test(previous)) {
+      merged[merged.length - 1] = joinParagraphLine(previous, current);
+      continue;
+    }
     if (previous && shouldMergeParagraphLines(previous, current)) {
       merged[merged.length - 1] = joinParagraphLine(previous, current);
       continue;
